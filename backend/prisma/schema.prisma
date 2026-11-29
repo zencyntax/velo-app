@@ -1,0 +1,242 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  member
+  admin
+}
+
+enum AccountStatus {
+  active
+  suspended
+}
+
+enum SyncStatus {
+  synced
+  pending
+}
+
+enum ActivityType {
+  walk
+  run
+  cycling
+}
+
+enum ModerationStatus {
+  approved
+  flagged
+  rejected
+}
+
+enum InteractionType {
+  kudos
+  comment
+}
+
+model User {
+  id                    String        @id @default(uuid())
+  name                  String
+  email                 String        @unique
+  passwordHash          String
+  role                  Role          @default(member)
+  accountStatus         AccountStatus @default(active)
+  dailyWaterTargetMl    Int           @default(2000)
+  dailyStepTarget       Int           @default(8000)
+  dailyActivityTargetKm Float         @default(3.0)
+  coins                 Int           @default(0)
+  currentStreak         Int           @default(0)
+  longestStreak         Int           @default(0)
+  streakFreezeCount     Int           @default(0)
+  lastStreakEvalDate    String?
+  timezone              String        @default("Asia/Jakarta")
+  createdAt             DateTime      @default(now())
+
+  wellnessLogs          DailyWellnessLog[]
+  activities            GpsActivity[]
+  questLogs             UserQuestLog[]
+  userChallenges        UserChallenge[]
+  squadMemberships      SquadMember[]
+  interactions          ActivityInteraction[]
+  nudgesSent            Nudge[]               @relation("NudgeSender")
+  nudgesReceived        Nudge[]               @relation("NudgeReceiver")
+}
+
+model DailyWellnessLog {
+  id         String     @id @default(uuid())
+  userId     String
+  logDate    String     // YYYY-MM-DD waktu lokal user
+  waterMl    Int        @default(0)
+  steps      Int        @default(0)
+  stepSource String     @default("sensor")
+  clientUuid String     @unique
+  syncStatus SyncStatus @default(synced)
+  createdAt  DateTime   @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, logDate])
+}
+
+model GpsActivity {
+  id               String           @id @default(uuid())
+  userId           String
+  activityType     ActivityType
+  title            String
+  startedAt        DateTime
+  endedAt          DateTime
+  durationSeconds  Int
+  distanceMeters   Float
+  avgPaceOrSpeed   Float
+  caloriesBurned   Int
+  routePolyline    Json
+  moderationStatus ModerationStatus @default(approved)
+  flagReason       String?
+  coinsEarned      Int              @default(0)
+  clientUuid       String           @unique
+  syncStatus       SyncStatus       @default(synced)
+  createdAt        DateTime         @default(now())
+
+  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  interactions ActivityInteraction[]
+
+  @@index([userId, startedAt])
+  @@index([moderationStatus])
+}
+
+model Quest {
+  id         String         @id @default(uuid())
+  title      String
+  questType  String         // "water" | "steps" | "gps_distance" | "gps_duration"
+  targetVal  Float
+  coinReward Int
+  isActive   Boolean        @default(true)
+  createdAt  DateTime       @default(now())
+  logs       UserQuestLog[]
+}
+
+model UserQuestLog {
+  id            String   @id @default(uuid())
+  userId        String
+  questId       String
+  questDate     String   // YYYY-MM-DD
+  progressValue Float    @default(0)
+  isCompleted   Boolean  @default(false)
+  coinsAwarded  Boolean  @default(false)
+  updatedAt     DateTime @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  quest Quest @relation(fields: [questId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, questId, questDate])
+}
+
+model Challenge {
+  id             String          @id @default(uuid())
+  title          String
+  challengeType  String          // "distance" | "frequency"
+  activityFilter String          @default("all") // "all" | "walk" | "run" | "cycling"
+  targetValue    Float
+  bonusCoins     Int
+  startDate      DateTime
+  endDate        DateTime
+  isArchived     Boolean         @default(false)
+  participants   UserChallenge[]
+}
+
+model UserChallenge {
+  id              String    @id @default(uuid())
+  userId          String
+  challengeId     String
+  currentProgress Float     @default(0)
+  isCompleted     Boolean   @default(false)
+  completedAt     DateTime?
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  challenge Challenge @relation(fields: [challengeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, challengeId])
+}
+
+model DailyTip {
+  id          String   @id @default(uuid())
+  title       String
+  content     String
+  publishDate String   // YYYY-MM-DD
+  isActive    Boolean  @default(true)
+}
+
+model AppConfig {
+  id                 Int     @id @default(1)
+  streakFreezeCost   Int     @default(50)
+  maxFreezeStock     Int     @default(3)
+  minGpsDistanceM    Int     @default(1000)
+  minGpsDurationS    Int     @default(600)
+  minStreakWaterMl   Int     @default(1000)
+  minStreakSteps     Int     @default(3000)
+  maxWalkSpeedKmh    Float   @default(12.0)
+  maxRunSpeedKmh     Float   @default(25.0)
+  maxCyclingSpeedKmh Float   @default(55.0)
+}
+
+model Squad {
+  id         String        @id @default(uuid())
+  name       String
+  inviteCode String        @unique
+  createdBy  String
+  createdAt  DateTime      @default(now())
+  members    SquadMember[]
+}
+
+model SquadMember {
+  id       String   @id @default(uuid())
+  squadId  String
+  userId   String
+  joinedAt DateTime @default(now())
+
+  squad Squad @relation(fields: [squadId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([squadId, userId])
+}
+
+model ActivityInteraction {
+  id            String          @id @default(uuid())
+  gpsActivityId String
+  userId        String
+  type          InteractionType
+  commentText   String?
+  createdAt     DateTime        @default(now())
+
+  activity GpsActivity @relation(fields: [gpsActivityId], references: [id], onDelete: Cascade)
+  user     User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Nudge {
+  id         String   @id @default(uuid())
+  senderId   String
+  receiverId String
+  nudgeDate  String   // YYYY-MM-DD
+  createdAt  DateTime @default(now())
+
+  sender   User @relation("NudgeSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User @relation("NudgeReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+
+  @@unique([senderId, receiverId, nudgeDate])
+}
+
+model ModerationLog {
+  id         String   @id @default(uuid())
+  adminId    String
+  targetType String   // "activity" | "user"
+  targetId   String
+  action     String   // "approve" | "reject" | "suspend" | "activate"
+  reason     String
+  createdAt  DateTime @default(now())
+}
