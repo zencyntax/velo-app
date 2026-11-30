@@ -1,0 +1,12 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Node / backend build output
+backend/node_modules/
+backend/dist/
+
+# Logs and OS noise
+*.log
+.DS_Store
